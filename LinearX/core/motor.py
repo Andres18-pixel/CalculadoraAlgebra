@@ -16,7 +16,8 @@ class MotorAlgebra:
             if abs(val) < 1e-12:
                 return Fraction(0, 1)
             return Fraction(str(val)).limit_denominator(10**7)
-        s = str(val).strip().replace("−", "-").replace(" ", "")
+        s = str(val).strip().replace("−", "-").replace("–", "-").replace(" ", "")
+        s = s.replace("(", "").replace(")", "")
         if not s:
             return Fraction(0, 1)
         return Fraction(s).limit_denominator(10**7)
@@ -626,7 +627,6 @@ class MotorAlgebra:
         det_fmt = MotorAlgebra._fmt_frac_or_dec(det_A, 6)
 
         if det_A == 0:
-            # Si det(A) = 0 (ej. Ejercicio 14), delegamos al solver RREF general para clasificar inconsistente vs infinitas
             res_rect = MotorAlgebra.sistema_rectangular(A, b)
             encabezado = (
                 f"======================================================================\n"
@@ -749,11 +749,11 @@ class MotorAlgebra:
         if len(bf) != m:
             raise ValueError("El vector B debe tener la misma cantidad de filas que A.")
 
-        vars_nombres = [f"x{i+1}" for i in range(n)]
+        vars_nombres = MotorAlgebra._nombres_variables(n)
         M = [copy.deepcopy(Af[i]) + [bf[i]] for i in range(m)]
 
         log = f"======================================================================\n"
-        log += f"SISTEMA LINEAL RECTANGULAR ({m} ECUACIONES x {n} INCOGNITAS) - GAUSS-JORDAN\n"
+        log += f"SISTEMA LINEAL ({m} ECUACIONES x {n} INCOGNITAS) - GAUSS-JORDAN RREF\n"
         log += f"======================================================================\n\n"
 
         log += f"1. IDENTIFICACION DE INCOGNITAS:\n"
@@ -958,14 +958,12 @@ class MotorAlgebra:
         log += f"                                variable(s) libre(s), admitiendo soluciones no triviales.\n\n"
 
         log += "5. RELACION DE DEPENDENCIA NO TRIVIAL Y COMBINACION LINEAL:\n"
-        # Tomamos la primera columna libre (ej. c_libre) y la fijamos en t = 1 (o multiplicamos por mcm de denominadores)
         c_libre = cols_libres[0]
         coefs = [Fraction(0, 1)] * k
         coefs[c_libre] = Fraction(1, 1)
         for r, c in pivotes:
             coefs[c] = -M[r][c_libre]
 
-        # Escalamos por el minimo comun multiplo de los denominadores para tener enteros limpios
         denoms = [c.denominator for c in coefs if c != 0]
         mcm = 1
         for d in denoms:
@@ -994,7 +992,6 @@ class MotorAlgebra:
         log += f"   • Solucion particular no trivial: {', '.join(f'α{i+1} = {coefs_int[i]}' for i in range(k))}\n"
         log += f"   • Relacion de dependencia       : {''.join(rel_partes)} = 0\n"
 
-        # Expresar v_{c_libre + 1} como combinacion lineal de los demas
         comb_partes = []
         for idx in range(k):
             if idx == c_libre or coefs[idx] == 0:
@@ -1024,8 +1021,13 @@ class MotorAlgebra:
     @staticmethod
     def limpiar_expresion_matematica(expr_str):
         e = expr_str.strip().replace("−", "-").replace("–", "-").replace("·", "*").replace("×", "*")
-        e = e.replace("²", "**2").replace("³", "**3").replace("⁴", "**4")
+        e = e.replace("²", "**2").replace("³", "**3").replace("⁴", "**4").replace("ˣ", "**x")
         e = e.replace("X", "x").replace("^", "**")
+
+        # Si el usuario pega la ecuacion completa con '=' (ej. ln(x) + sen(x) = 1.2), la pasamos a f(x) = 0
+        if "=" in e and "==" not in e and "!=" not in e and "<=" not in e and ">=" not in e:
+            partes_eq = e.split("=", 1)
+            e = f"({partes_eq[0]}) - ({partes_eq[1]})"
 
         # Traducir 'sen' en espanol a 'sin' y 'e(...)' a 'exp(...)'
         e = re.sub(r'\bsen\b', 'sin', e, flags=re.IGNORECASE)
@@ -1044,9 +1046,10 @@ class MotorAlgebra:
         e = re.sub(r'\bpi\b', '__PI__', e)
         e = re.sub(r'\be\b', '__E__', e)
 
-        e = re.sub(r'(\d)(x|\(|__)', r'\1*\2', e)
-        e = re.sub(r'(x|\))(\(|__|x|\d)', r'\1*\2', e)
-        e = re.sub(r'(__PI__|__E__)(x|\()', r'\1*\2', e)
+        # Multiplicacion implicita con soporte de espacios (ej. '3 sen(x)' -> '3*__SIN__(x)')
+        e = re.sub(r'(\d)\s*(x|\(|__)', r'\1*\2', e)
+        e = re.sub(r'(x|\))\s*(\(|__|x|\d)', r'\1*\2', e)
+        e = re.sub(r'(__PI__|__E__)\s*(x|\()', r'\1*\2', e)
 
         e = e.replace('__LN__', 'math.log') \
              .replace('__LOG__', 'math.log') \
@@ -1062,18 +1065,24 @@ class MotorAlgebra:
 
     @staticmethod
     def _analizar_dominio_texto(expr_str):
-        el = expr_str.lower().replace("−", "-")
+        el = expr_str.lower().replace("−", "-").replace(" ", "")
         notas = []
         if "ln(" in el or "log(" in el:
-            notas.append("Argumento de logaritmo estrictamente positivo: u(x) > 0 (ej. ln(x) => x > 0; ln(x+1) => x > -1).")
+            notas.append("Argumento de logaritmo estrictamente positivo: u(x) > 0 (ej. ln(x) => x > 0; ln(x+1) => x > -1; ln(x+2) => x > -2; ln(x+3) => x > -3).")
+        if "/ln(x)" in el or "/log(x)" in el:
+            notas.append("Logaritmo en el denominador: ln(x) != 0 => x != 1.")
         if "sqrt(" in el:
             notas.append("Radicando no negativo: u(x) >= 0.")
-        if "/x" in el or "/(x" in el:
+        if "/x" in el or "/(x" in el or "1/x" in el:
             notas.append("Denominador distinto de cero: x != 0.")
-        if "x**2-4" in el.replace(" ", "") or "x^2-4" in el.replace(" ", ""):
+        if "x**2-4" in el or "x^2-4" in el or "x²-4" in el:
             notas.append("Denominador cuadratico: x^2 - 4 != 0 => x != 2 y x != -2.")
+        if "x-3" in el and "/" in el:
+            notas.append("Denominador lineal: x - 3 != 0 => x != 3.")
+        if "x-1" in el and "/" in el:
+            notas.append("Denominador lineal: x - 1 != 0 => x != 1.")
         if "tan(" in el:
-            notas.append("Tangente: cos(x) != 0 (x != pi/2 + k*pi); si tan(x) esta en el denominador, x != k*pi.")
+            notas.append("Tangente: cos(x) != 0 (x != pi/2 + k*pi); si tan(x) esta en el denominador, sin(x) != 0 (x != k*pi).")
         if not notas:
             notas.append("Funcion continua en todo R (sin restricciones de denominador o logaritmo).")
         return "\n   • ".join(notas)
@@ -1096,34 +1105,99 @@ class MotorAlgebra:
         puntos_x = []
         x = -10.0
         while x <= 10.0001:
-            if abs(x) > 1e-9:
-                puntos_x.append(round(x, 4))
-            else:
+            puntos_x.append(round(x, 4))
+            if abs(x) < 1e-9:
                 puntos_x.extend([-0.15, -0.05, 0.05, 0.15])
             x += 0.25
 
         puntos_x = sorted(list(set(puntos_x)))
         intervalos = []
+        raices_detectadas = []
+
+        def _ya_registrada(r_aprox):
+            return any(abs(r_aprox - prev) < 0.12 for prev in raices_detectadas)
+
+        def _eval_seguro(val_x):
+            try:
+                v = MotorAlgebra.evaluar_funcion(expr_str, val_x)
+                return v if abs(v) < 1e4 else None
+            except Exception:
+                return None
 
         for i in range(len(puntos_x) - 1):
             a = puntos_x[i]
             b = puntos_x[i + 1]
-            try:
-                fa = MotorAlgebra.evaluar_funcion(expr_str, a)
-                fb = MotorAlgebra.evaluar_funcion(expr_str, b)
-            except Exception:
+            fa = _eval_seguro(a)
+            if fa is None:
                 continue
 
-            if abs(fa) > 1e5 or abs(fb) > 1e5:
+            # Caso 1: Raiz exacta en un punto de la malla (incluyendo bordes de dominio como x = 0 en Ej. 46)
+            if abs(fa) < 1e-11 and not _ya_registrada(a):
+                a_izq = round(a - 0.25, 4)
+                a_der = round(a + 0.25, 4)
+                f_izq = _eval_seguro(a_izq)
+                f_der = _eval_seguro(a_der)
+
+                if f_izq is not None and f_der is not None:
+                    raices_detectadas.append(a)
+                    if abs(a) < 1e-9:
+                        tipo = "Raiz en x = 0 (trivial si hay otra positiva)"
+                        x0_sug = 0.1
+                    else:
+                        tipo = f"Raiz exacta en x = {a} ({'Positiva' if a > 0 else 'Negativa'})"
+                        x0_sug = round(a + 0.1, 4)
+                    intervalos.append({
+                        "a": a_izq,
+                        "b": a_der,
+                        "fa": round(f_izq, 6),
+                        "fb": round(f_der, 6),
+                        "x0": x0_sug,
+                        "tipo": tipo
+                    })
+                    continue
+                elif f_izq is not None:
+                    raices_detectadas.append(a)
+                    intervalos.append({
+                        "a": a_izq,
+                        "b": a,
+                        "fa": round(f_izq, 6),
+                        "fb": 0.0,
+                        "x0": a_izq,
+                        "tipo": f"Raiz en borde derecho de dominio x = {a}"
+                    })
+                    continue
+                elif f_der is not None:
+                    raices_detectadas.append(a)
+                    intervalos.append({
+                        "a": a,
+                        "b": a_der,
+                        "fa": 0.0,
+                        "fb": round(f_der, 6),
+                        "x0": a_der,
+                        "tipo": f"Raiz en borde izquierdo de dominio x = {a}"
+                    })
+                    continue
+
+            fb = _eval_seguro(b)
+            if fb is None or abs(fa) < 1e-11 or abs(fb) < 1e-11:
                 continue
 
+            # Caso 2: Cambio de signo estricto f(a)*f(b) < 0
             if fa * fb < 0:
                 mid = (a + b) / 2.0
-                try:
-                    fm = MotorAlgebra.evaluar_funcion(expr_str, mid)
+                if _ya_registrada(mid):
+                    continue
+                fm = _eval_seguro(mid)
+                if fm is not None:
                     salto_max = max(abs(fa), abs(fb)) * 3.0 + 10.0
                     if abs(fm) < salto_max and abs(fb - fa) < 80.0:
-                        tipo = "Positiva (x > 0)" if a > 0 else ("Cerca de 0" if b > 0 else "Negativa (x < 0)")
+                        raices_detectadas.append(mid)
+                        if a <= 0 <= b:
+                            tipo = "Cerca de 0"
+                        elif a > 0:
+                            tipo = "Positiva (x > 0)"
+                        else:
+                            tipo = "Negativa (x < 0)"
                         intervalos.append({
                             "a": a,
                             "b": b,
@@ -1132,8 +1206,6 @@ class MotorAlgebra:
                             "x0": round(mid, 4),
                             "tipo": tipo
                         })
-                except Exception:
-                    continue
 
         return intervalos
 
@@ -1148,8 +1220,8 @@ class MotorAlgebra:
             try:
                 fa = MotorAlgebra.evaluar_funcion(expr_str, a)
                 fb = MotorAlgebra.evaluar_funcion(expr_str, b)
-                if fa * fb < 0:
-                    info_bolzano = f"• Intervalo actual [{a}, {b}]: f({a})={fa:.6f} y f({b})={fb:.6f} (Signos opuestos: VALIDO para Biseccion/Regla Falsa).\n"
+                if fa * fb <= 0:
+                    info_bolzano = f"• Intervalo actual [{a}, {b}]: f({a})={fa:.6f} y f({b})={fb:.6f} (VALIDO para Biseccion/Regla Falsa).\n"
                 else:
                     info_bolzano = f"• Intervalo actual [{a}, {b}]: f({a})={fa:.6f} y f({b})={fb:.6f} (Mismo signo: NO sirve para metodos cerrados).\n"
             except Exception as exc:
@@ -1203,8 +1275,12 @@ class MotorAlgebra:
 
     @staticmethod
     def metodo_biseccion(expr_str, a, b, tol=1e-6, max_iter=100):
-        fa_val = MotorAlgebra.evaluar_funcion(expr_str, a)
-        fb_val = MotorAlgebra.evaluar_funcion(expr_str, b)
+        try:
+            fa_val = MotorAlgebra.evaluar_funcion(expr_str, a)
+            fb_val = MotorAlgebra.evaluar_funcion(expr_str, b)
+        except Exception as exc:
+            raise ValueError(f"Error al evaluar en los extremos [{a}, {b}]: punto fuera de dominio o asintota ({exc}).")
+
         dom_txt = MotorAlgebra._analizar_dominio_texto(expr_str)
 
         if abs(fa_val) <= tol:
@@ -1212,14 +1288,14 @@ class MotorAlgebra:
                 "exito": True,
                 "raiz": a,
                 "filas": [{"iter": 0, "a": a, "b": b, "c": a, "fc": fa_val, "error": 0.0}],
-                "log": f"El extremo izquierdo a = {a} ya es raiz exacta (f({a}) = {fa_val:.8f})."
+                "log": f"El extremo izquierdo a = {a} ya es raiz exacta (f({a}) = {fa_val:.8f}).\nRestricciones de dominio: {dom_txt}"
             }
         if abs(fb_val) <= tol:
             return {
                 "exito": True,
                 "raiz": b,
                 "filas": [{"iter": 0, "a": a, "b": b, "c": b, "fc": fb_val, "error": 0.0}],
-                "log": f"El extremo derecho b = {b} ya es raiz exacta (f({b}) = {fb_val:.8f})."
+                "log": f"El extremo derecho b = {b} ya es raiz exacta (f({b}) = {fb_val:.8f}).\nRestricciones de dominio: {dom_txt}"
             }
 
         if fa_val * fb_val > 0:
@@ -1238,7 +1314,11 @@ class MotorAlgebra:
         for k in range(1, max_iter + 1):
             fa = MotorAlgebra.evaluar_funcion(expr_str, a)
             c = (a + b) / 2.0
-            fc = MotorAlgebra.evaluar_funcion(expr_str, c)
+            try:
+                fc = MotorAlgebra.evaluar_funcion(expr_str, c)
+            except Exception:
+                raise ValueError(f"Discontinuidad o asintota detectada en c = {c:.8f} dentro de [{a_ini}, {b_ini}]. Acota mejor el intervalo.")
+
             err_abs = abs(b - a) / 2.0
             err_rel = (abs(c - c_ant) / abs(c) * 100.0) if (k > 1 and abs(c) > 1e-14) else 100.0
             k_final = k
@@ -1275,7 +1355,7 @@ class MotorAlgebra:
             f"     Teorema de Bolzano: f({a_ini}) = {fa_val:.8f} y f({b_ini}) = {fb_val:.8f}, por lo que\n"
             f"     f(a)·f(b) = {fa_val * fb_val:.8f} < 0. Esto garantiza convergencia segura sin divergencia.\n\n"
             f"2. DATOS INICIALES:\n"
-            f"   • Ecuacion: f(x) = {expr_str} = 0\n"
+            f"   • Ecuacion: f(x) = {expr_str}\n"
             f"   • Intervalo inicial: [a, b] = [{a_ini}, {b_ini}]\n"
             f"   • Tolerancia exigida: {tol:.2e} ({tol:.8f}) | Max. iteraciones: {max_iter}\n\n"
             f"3. FORMULA ITERATIVA:\n"
@@ -1303,8 +1383,12 @@ class MotorAlgebra:
 
     @staticmethod
     def metodo_regla_falsa(expr_str, a, b, tol=1e-6, max_iter=100):
-        fa_val = MotorAlgebra.evaluar_funcion(expr_str, a)
-        fb_val = MotorAlgebra.evaluar_funcion(expr_str, b)
+        try:
+            fa_val = MotorAlgebra.evaluar_funcion(expr_str, a)
+            fb_val = MotorAlgebra.evaluar_funcion(expr_str, b)
+        except Exception as exc:
+            raise ValueError(f"Error al evaluar en los extremos [{a}, {b}]: punto fuera de dominio o asintota ({exc}).")
+
         dom_txt = MotorAlgebra._analizar_dominio_texto(expr_str)
 
         if abs(fa_val) <= tol:
@@ -1312,14 +1396,14 @@ class MotorAlgebra:
                 "exito": True,
                 "raiz": a,
                 "filas": [{"iter": 0, "a": a, "b": b, "c": a, "fc": fa_val, "error": 0.0}],
-                "log": f"El extremo izquierdo a = {a} ya es raiz exacta (f({a}) = {fa_val:.8f})."
+                "log": f"El extremo izquierdo a = {a} ya es raiz exacta (f({a}) = {fa_val:.8f}).\nRestricciones de dominio: {dom_txt}"
             }
         if abs(fb_val) <= tol:
             return {
                 "exito": True,
                 "raiz": b,
                 "filas": [{"iter": 0, "a": a, "b": b, "c": b, "fc": fb_val, "error": 0.0}],
-                "log": f"El extremo derecho b = {b} ya es raiz exacta (f({b}) = {fb_val:.8f})."
+                "log": f"El extremo derecho b = {b} ya es raiz exacta (f({b}) = {fb_val:.8f}).\nRestricciones de dominio: {dom_txt}"
             }
 
         if fa_val * fb_val > 0:
@@ -1341,7 +1425,10 @@ class MotorAlgebra:
             if abs(fa - fb) < 1e-14:
                 raise ValueError("Division por cero en Regla Falsa (f(a) - f(b) cercano a 0).")
             xr = b - (fb * (a - b)) / (fa - fb)
-            fxr = MotorAlgebra.evaluar_funcion(expr_str, xr)
+            try:
+                fxr = MotorAlgebra.evaluar_funcion(expr_str, xr)
+            except Exception:
+                raise ValueError(f"Discontinuidad o asintota detectada en xr = {xr:.8f}. Acota mejor el intervalo.")
 
             err_abs = abs(xr - xr_ant) if k > 1 else abs(b - a)
             err_rel = (abs(xr - xr_ant) / abs(xr) * 100.0) if (k > 1 and abs(xr) > 1e-14) else 100.0
@@ -1379,7 +1466,7 @@ class MotorAlgebra:
             f"     (f(a)·f(b) < 0). Combina la seguridad de un intervalo cerrado con una cuerda secante que\n"
             f"     acelera la aproximacion hacia el extremo donde f(x) esta mas cerca de cero.\n\n"
             f"2. DATOS INICIALES:\n"
-            f"   • Ecuacion: f(x) = {expr_str} = 0\n"
+            f"   • Ecuacion: f(x) = {expr_str}\n"
             f"   • Intervalo inicial: [a, b] = [{a_ini}, {b_ini}]\n"
             f"   • Tolerancia exigida: {tol:.2e} ({tol:.8f}) | Max. iteraciones: {max_iter}\n\n"
             f"3. FORMULA ITERATIVA:\n"
@@ -1415,13 +1502,19 @@ class MotorAlgebra:
         residuo_final = 0.0
         dom_txt = MotorAlgebra._analizar_dominio_texto(expr_str)
 
-        fx0 = MotorAlgebra.evaluar_funcion(expr_str, x0)
-        dfx0 = MotorAlgebra._derivada_numerica(expr_str, x0)
+        try:
+            fx0 = MotorAlgebra.evaluar_funcion(expr_str, x0)
+            dfx0 = MotorAlgebra._derivada_numerica(expr_str, x0)
+        except Exception as exc:
+            raise ValueError(f"x0 = {x0} esta fuera del dominio de la funcion ({exc}). Usa el Asesor Inteligente para elegir un x0 valido.")
 
         tabla_lineas = []
         for k in range(1, max_iter + 1):
-            fxn = MotorAlgebra.evaluar_funcion(expr_str, xn)
-            dfxn = MotorAlgebra._derivada_numerica(expr_str, xn)
+            try:
+                fxn = MotorAlgebra.evaluar_funcion(expr_str, xn)
+                dfxn = MotorAlgebra._derivada_numerica(expr_str, xn)
+            except Exception:
+                raise ValueError(f"La iteracion k={k} (x={xn:.6f}) salio del dominio de la funcion. Elige un x0 mas cercano a la raiz.")
 
             if abs(dfxn) < 1e-14:
                 raise ValueError("Derivada cero (tangente horizontal). Cambia el punto inicial x0.")
@@ -1430,7 +1523,11 @@ class MotorAlgebra:
             if not math.isfinite(xn_nuevo) or abs(xn_nuevo) > 1e12:
                 raise ValueError("El metodo divergio al infinito. Elige un x0 mas cercano a la raiz.")
 
-            fxn_nuevo = MotorAlgebra.evaluar_funcion(expr_str, xn_nuevo)
+            try:
+                fxn_nuevo = MotorAlgebra.evaluar_funcion(expr_str, xn_nuevo)
+            except Exception:
+                raise ValueError(f"El paso x_{k} = {xn_nuevo:.6f} salio del dominio permitido (ej. logaritmo negativo o division por cero). Usa un x0 mas cercano a la raiz.")
+
             err_abs = abs(xn_nuevo - xn)
             err_rel = (err_abs / abs(xn_nuevo) * 100.0) if abs(xn_nuevo) > 1e-14 else 0.0
 
@@ -1461,7 +1558,7 @@ class MotorAlgebra:
             f"     con derivada no nula f'({x0}) = {dfx0:.8f} != 0. Proporciona convergencia cuadratica,\n"
             f"     alcanzando precision de 10^-6 en muy pocas iteraciones sin requerir intervalo cerrado.\n\n"
             f"2. DATOS INICIALES:\n"
-            f"   • Ecuacion: f(x) = {expr_str} = 0\n"
+            f"   • Ecuacion: f(x) = {expr_str}\n"
             f"   • Aproximacion inicial: x0 = {x0} (con f(x0) = {fx0:.8f})\n"
             f"   • Tolerancia exigida: {tol:.2e} ({tol:.8f}) | Max. iteraciones: {max_iter}\n\n"
             f"3. FORMULA ITERATIVA:\n"
@@ -1497,13 +1594,19 @@ class MotorAlgebra:
         x_act = x1
         dom_txt = MotorAlgebra._analizar_dominio_texto(expr_str)
 
-        fx0 = MotorAlgebra.evaluar_funcion(expr_str, x0)
-        fx1 = MotorAlgebra.evaluar_funcion(expr_str, x1)
+        try:
+            fx0 = MotorAlgebra.evaluar_funcion(expr_str, x0)
+            fx1 = MotorAlgebra.evaluar_funcion(expr_str, x1)
+        except Exception as exc:
+            raise ValueError(f"Los puntos iniciales x0={x0}, x1={x1} estan fuera del dominio ({exc}).")
 
         tabla_lineas = []
         for k in range(1, max_iter + 1):
-            f_ant = MotorAlgebra.evaluar_funcion(expr_str, x_ant)
-            f_act = MotorAlgebra.evaluar_funcion(expr_str, x_act)
+            try:
+                f_ant = MotorAlgebra.evaluar_funcion(expr_str, x_ant)
+                f_act = MotorAlgebra.evaluar_funcion(expr_str, x_act)
+            except Exception:
+                raise ValueError(f"La iteracion k={k} salio del dominio de la funcion. Elige x0 y x1 mas cercanos a la raiz.")
 
             denominador = (f_act - f_ant)
             if abs(denominador) < 1e-14:
@@ -1513,7 +1616,11 @@ class MotorAlgebra:
             if not math.isfinite(x_nuevo) or abs(x_nuevo) > 1e12:
                 raise ValueError("El metodo divergio al infinito. Elige x0 y x1 mas cercanos a la raiz.")
 
-            f_nuevo = MotorAlgebra.evaluar_funcion(expr_str, x_nuevo)
+            try:
+                f_nuevo = MotorAlgebra.evaluar_funcion(expr_str, x_nuevo)
+            except Exception:
+                raise ValueError(f"El paso x_{k+1} = {x_nuevo:.6f} salio del dominio permitido (ej. logaritmo negativo). Acerca x0 y x1 a la raiz.")
+
             err_abs = abs(x_nuevo - x_act)
             err_rel = (err_abs / abs(x_nuevo) * 100.0) if abs(x_nuevo) > 1e-14 else 0.0
 
@@ -1545,7 +1652,7 @@ class MotorAlgebra:
             f"     y x1 = {x1}, evitando evaluar derivadas analiticas. Posee convergencia superlineal (orden ≈ 1.618)\n"
             f"     y no exige cambio de signo obligatorio entre los puntos iniciales.\n\n"
             f"2. DATOS INICIALES:\n"
-            f"   • Ecuacion: f(x) = {expr_str} = 0\n"
+            f"   • Ecuacion: f(x) = {expr_str}\n"
             f"   • Puntos iniciales: x0 = {x0} (f(x0) = {fx0:.8f}), x1 = {x1} (f(x1) = {fx1:.8f})\n"
             f"   • Tolerancia exigida: {tol:.2e} ({tol:.8f}) | Max. iteraciones: {max_iter}\n\n"
             f"3. FORMULA ITERATIVA:\n"
