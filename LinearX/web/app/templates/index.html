@@ -66,7 +66,7 @@
                 <div onclick="seleccionarModulo('matrices')" class="bg-darkPanel border border-darkBorder hover:border-accentBlue p-6 rounded-2xl cursor-pointer transition shadow-xl space-y-2 group">
                     <span class="text-[10px] font-mono text-blue-400 uppercase tracking-widest">Módulo 02 • Parte VI</span>
                     <h3 class="text-sm font-bold text-gray-200 group-hover:text-blue-400 transition">Álgebra de Matrices m×n</h3>
-                    <p class="text-xs text-gray-400">Suma, resta, multiplicación, escalar y combinaciones lineales αA + βB + γC.</p>
+                    <p class="text-xs text-gray-400">Múltiples expresiones de un solo (A+B, A-C, A+B+C), escalar y multiplicación.</p>
                 </div>
 
                 <div onclick="seleccionarModulo('inversa')" class="bg-darkPanel border border-darkBorder hover:border-accentBlue p-6 rounded-2xl cursor-pointer transition shadow-xl space-y-2 group">
@@ -327,6 +327,11 @@
             return M;
         }
 
+        function setPresetExpresionMat(expr) {
+            const inp = document.getElementById('mat-expresiones');
+            if (inp) inp.value = expr;
+        }
+
         function generarCuadriculasMatrices() {
             const op = document.getElementById('mat-op').value;
             const fa = parseInt(document.getElementById('mat-fa').value);
@@ -338,13 +343,21 @@
             const contB = document.getElementById('grid-mat-b');
             const contC = document.getElementById('grid-mat-c');
             const escalaresBox = document.getElementById('mat-escalares-box');
+            const multiBox = document.getElementById('mat-multi-box');
 
             contA.innerHTML = `<label class="block text-xs mb-1.5 text-gray-300 font-semibold">Matriz A (${fa}x${ca}):</label>` + crearHTMLCuadricula('mata', fa, ca);
             contC.innerHTML = '';
             escalaresBox.classList.add('hidden');
+            multiBox.classList.add('hidden');
 
             if (op === 'escalar') {
                 contB.innerHTML = `<label class="block text-xs mb-1 text-gray-300 font-semibold">Escalar k:</label><input type="text" id="mat-k" value="2" class="w-32 bg-darkBg border border-darkBorder rounded-xl p-2.5 text-xs font-mono">`;
+            } else if (op === 'multi_expresion') {
+                document.getElementById('mat-fb').value = fa;
+                document.getElementById('mat-cb').value = ca;
+                multiBox.classList.remove('hidden');
+                contB.innerHTML = `<label class="block text-xs mb-1.5 text-gray-300 font-semibold">Matriz B (${fa}x${ca}):</label>` + crearHTMLCuadricula('matb', fa, ca);
+                contC.innerHTML = `<label class="block text-xs mb-1.5 text-amber-400 font-semibold">Matriz C (${fa}x${ca}) (solo si alguna expresión usa C):</label>` + crearHTMLCuadricula('matc', fa, ca, null, null, true);
             } else if (op === 'combinacion_lineal') {
                 document.getElementById('mat-fb').value = fa;
                 document.getElementById('mat-cb').value = ca;
@@ -484,6 +497,7 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div><label class="block text-xs font-semibold mb-1 text-gray-300">Operación:</label>
                         <select id="mat-op" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-xl p-2.5 text-xs text-gray-200">
+                            <option value="multi_expresion" selected>Múltiples Expresiones (de un solo)</option>
                             <option value="combinacion_lineal">Combinación Lineal (αA + βB + γC)</option>
                             <option value="suma">Suma (A + B)</option>
                             <option value="resta">Resta (A - B)</option>
@@ -491,13 +505,24 @@
                             <option value="escalar">Escalar (k · A)</option>
                         </select></div>
                         <div class="grid grid-cols-4 gap-1.5">
-                            <div><label class="block text-[10px] text-gray-400">Fil A:</label><input type="number" id="mat-fa" value="2" min="1" max="6" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
-                            <div><label class="block text-[10px] text-gray-400">Col A:</label><input type="number" id="mat-ca" value="3" min="1" max="6" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
-                            <div><label class="block text-[10px] text-gray-400">Fil B:</label><input type="number" id="mat-fb" value="2" min="1" max="6" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
-                            <div><label class="block text-[10px] text-gray-400">Col B:</label><input type="number" id="mat-cb" value="3" min="1" max="6" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
+                            <div><label class="block text-[10px] text-gray-400">Fil A:</label><input type="number" id="mat-fa" value="2" min="1" max="8" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
+                            <div><label class="block text-[10px] text-gray-400">Col A:</label><input type="number" id="mat-ca" value="3" min="1" max="8" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
+                            <div><label class="block text-[10px] text-gray-400">Fil B:</label><input type="number" id="mat-fb" value="2" min="1" max="8" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
+                            <div><label class="block text-[10px] text-gray-400">Col B:</label><input type="number" id="mat-cb" value="3" min="1" max="8" onchange="generarCuadriculasMatrices()" class="w-full bg-darkBg border border-darkBorder rounded-lg p-2 text-xs font-mono"></div>
                         </div>
                     </div>
-                    <div id="mat-escalares-box" class="grid grid-cols-3 gap-2 bg-black/30 p-3 rounded-xl border border-darkBorder">
+                    <div id="mat-multi-box" class="bg-black/30 p-3 rounded-xl border border-blue-900/50 space-y-2">
+                        <label class="block text-[11px] text-blue-400 font-mono font-semibold">Expresiones a calcular de un solo (separadas por coma):</label>
+                        <input type="text" id="mat-expresiones" value="A + B, A - C, A + B + C" placeholder="Ej: 2A + B, A - 3B" class="w-full bg-darkBg border border-darkBorder focus:border-blue-500 rounded-lg px-3 py-2 text-xs font-mono text-gray-100">
+                        <div class="flex flex-wrap gap-1.5 pt-1">
+                            <button type="button" onclick="setPresetExpresionMat('A + B, A - B')" class="bg-darkBorder hover:bg-blue-700 text-[10px] font-mono px-2 py-1 rounded text-gray-300">A+B, A-B</button>
+                            <button type="button" onclick="setPresetExpresionMat('A + B, A - C, A + B + C')" class="bg-darkBorder hover:bg-blue-700 text-[10px] font-mono px-2 py-1 rounded text-gray-300">A+B, A-C, A+B+C</button>
+                            <button type="button" onclick="setPresetExpresionMat('2A + B, A - 3B')" class="bg-darkBorder hover:bg-blue-700 text-[10px] font-mono px-2 py-1 rounded text-gray-300">2A+B, A-3B</button>
+                            <button type="button" onclick="setPresetExpresionMat('A + B, 2A - B')" class="bg-darkBorder hover:bg-blue-700 text-[10px] font-mono px-2 py-1 rounded text-gray-300">A+B, 2A-B</button>
+                            <button type="button" onclick="setPresetExpresionMat('A + B, B - C, A + B + C')" class="bg-darkBorder hover:bg-blue-700 text-[10px] font-mono px-2 py-1 rounded text-gray-300">A+B, B-C, A+B+C</button>
+                        </div>
+                    </div>
+                    <div id="mat-escalares-box" class="hidden grid-cols-3 gap-2 bg-black/30 p-3 rounded-xl border border-darkBorder">
                         <div><label class="block text-[10px] text-blue-400 font-mono">Escalar α (A):</label><input type="text" id="mat-alpha" value="1" class="w-full bg-darkBg border border-darkBorder rounded-lg p-1.5 text-xs font-mono text-center"></div>
                         <div><label class="block text-[10px] text-blue-400 font-mono">Escalar β (B):</label><input type="text" id="mat-beta" value="1" class="w-full bg-darkBg border border-darkBorder rounded-lg p-1.5 text-xs font-mono text-center"></div>
                         <div><label class="block text-[10px] text-amber-400 font-mono">Escalar γ (C):</label><input type="text" id="mat-gamma" value="0" class="w-full bg-darkBg border border-darkBorder rounded-lg p-1.5 text-xs font-mono text-center"></div>
@@ -788,6 +813,10 @@
                 payload.A = leerCuadricula('mata', fa, ca);
                 if (op === 'escalar') {
                     payload.k = document.getElementById('mat-k').value;
+                } else if (op === 'multi_expresion') {
+                    payload.B = leerCuadricula('matb', fa, ca);
+                    payload.C = leerCuadricula('matc', fa, ca);
+                    payload.expresiones = document.getElementById('mat-expresiones').value;
                 } else if (op === 'combinacion_lineal') {
                     payload.B = leerCuadricula('matb', fa, ca);
                     payload.C = leerCuadricula('matc', fa, ca);

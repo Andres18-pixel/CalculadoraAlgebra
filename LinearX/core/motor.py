@@ -329,6 +329,88 @@ class MotorAlgebra:
         return {"resultado": [[float(x) for x in r] for r in res], "log": log}
 
     @staticmethod
+    def evaluar_expresiones_matrices(A, B, C=None, expresiones_str="A + B"):
+        if not expresiones_str or not str(expresiones_str).strip():
+            raise ValueError("Escribe al menos una expresion (ej. A + B, A - C, A + B + C).")
+
+        Af = MotorAlgebra._parsear_matriz_frac(A)
+        Bf = MotorAlgebra._parsear_matriz_frac(B)
+        filas, cols = len(Af), len(Af[0])
+        if len(Bf) != filas or len(Bf[0]) != cols:
+            raise ValueError("Las matrices A y B deben tener las mismas dimensiones.")
+
+        Cf = None
+        if C is not None:
+            Cf = MotorAlgebra._parsear_matriz_frac(C)
+            if len(Cf) != filas or len(Cf[0]) != cols:
+                raise ValueError("La matriz C debe tener las mismas dimensiones que A y B.")
+
+        lista_expr = [e.strip() for e in re.split(r'[,;]+', expresiones_str) if e.strip()]
+        bloques_salida = []
+
+        for idx, expr_raw in enumerate(lista_expr, 1):
+            e_limpia = expr_raw.replace("−", "-").replace("–", "-").replace("*", "").replace(" ", "")
+            tokens = re.findall(r'[+-]?(?:\d+(?:/\d+)?(?:\.\d+)?)?[ABCabc]', e_limpia)
+            if not tokens or "".join(tokens) != e_limpia:
+                raise ValueError(f"Expresion no valida: '{expr_raw}'. Usa combinaciones de A, B y C (ej. 2A - 3B + C).")
+
+            alpha, beta, gamma = Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)
+            for tok in tokens:
+                mat = tok[-1].upper()
+                coef_str = tok[:-1]
+                if coef_str in ("", "+"):
+                    coef = Fraction(1, 1)
+                elif coef_str == "-":
+                    coef = Fraction(-1, 1)
+                else:
+                    coef = MotorAlgebra._to_frac(coef_str)
+
+                if mat == "A":
+                    alpha += coef
+                elif mat == "B":
+                    beta += coef
+                elif mat == "C":
+                    gamma += coef
+
+            if gamma != 0 and Cf is None:
+                raise ValueError(f"La expresion '{expr_raw}' usa C, pero no se envio la Matriz C.")
+
+            res = []
+            pasos_celda = []
+            for i in range(filas):
+                fila_res = []
+                for j in range(cols):
+                    val = alpha * Af[i][j] + beta * Bf[i][j]
+                    partes = []
+                    if alpha != 0:
+                        partes.append(f"({alpha})*({Af[i][j]})")
+                    if beta != 0:
+                        partes.append(f"({beta})*({Bf[i][j]})")
+                    if gamma != 0 and Cf is not None:
+                        val += gamma * Cf[i][j]
+                        partes.append(f"({gamma})*({Cf[i][j]})")
+                    fila_res.append(val)
+                    pasos_celda.append(
+                        f"   • R[{i+1},{j+1}] = {' + '.join(partes) if partes else '0'} = {MotorAlgebra._fmt_celda_frac(val, 1).strip()}"
+                    )
+                res.append(fila_res)
+
+            bloques_salida.append(
+                f"----------------------------------------------------------------------\n"
+                f"INCISO {idx}: {expr_raw}\n"
+                f"----------------------------------------------------------------------\n"
+                f"Procedimiento celda a celda:\n" + "\n".join(pasos_celda) + "\n\n"
+                f"Resultado ({expr_raw}):\n" + MotorAlgebra._fmt_matriz_frac(res)
+            )
+
+        encabezado = (
+            f"======================================================================\n"
+            f"RESOLUCION MULTIPLE DE MATRICES ({filas}x{cols}) - {len(lista_expr)} OPERACION(ES)\n"
+            f"======================================================================\n"
+        )
+        return {"log": encabezado + "\n\n".join(bloques_salida)}
+
+    @staticmethod
     def multiplicar_matrices(A, B):
         Af = MotorAlgebra._parsear_matriz_frac(A)
         Bf = MotorAlgebra._parsear_matriz_frac(B)
@@ -1024,12 +1106,10 @@ class MotorAlgebra:
         e = e.replace("²", "**2").replace("³", "**3").replace("⁴", "**4").replace("ˣ", "**x")
         e = e.replace("X", "x").replace("^", "**")
 
-        # Si el usuario pega la ecuacion completa con '=' (ej. ln(x) + sen(x) = 1.2), la pasamos a f(x) = 0
         if "=" in e and "==" not in e and "!=" not in e and "<=" not in e and ">=" not in e:
             partes_eq = e.split("=", 1)
             e = f"({partes_eq[0]}) - ({partes_eq[1]})"
 
-        # Traducir 'sen' en espanol a 'sin' y 'e(...)' a 'exp(...)'
         e = re.sub(r'\bsen\b', 'sin', e, flags=re.IGNORECASE)
         e = re.sub(r'\be\s*\(', 'exp(', e)
         e = re.sub(r'([a-zA-Z0-9\)])\.([a-zA-Z\(])', r'\1*\2', e)
@@ -1046,7 +1126,6 @@ class MotorAlgebra:
         e = re.sub(r'\bpi\b', '__PI__', e)
         e = re.sub(r'\be\b', '__E__', e)
 
-        # Multiplicacion implicita con soporte de espacios (ej. '3 sen(x)' -> '3*__SIN__(x)')
         e = re.sub(r'(\d)\s*(x|\(|__)', r'\1*\2', e)
         e = re.sub(r'(x|\))\s*(\(|__|x|\d)', r'\1*\2', e)
         e = re.sub(r'(__PI__|__E__)\s*(x|\()', r'\1*\2', e)
@@ -1131,7 +1210,6 @@ class MotorAlgebra:
             if fa is None:
                 continue
 
-            # Caso 1: Raiz exacta en un punto de la malla (incluyendo bordes de dominio como x = 0 en Ej. 46)
             if abs(fa) < 1e-11 and not _ya_registrada(a):
                 a_izq = round(a - 0.25, 4)
                 a_der = round(a + 0.25, 4)
@@ -1182,7 +1260,6 @@ class MotorAlgebra:
             if fb is None or abs(fa) < 1e-11 or abs(fb) < 1e-11:
                 continue
 
-            # Caso 2: Cambio de signo estricto f(a)*f(b) < 0
             if fa * fb < 0:
                 mid = (a + b) / 2.0
                 if _ya_registrada(mid):

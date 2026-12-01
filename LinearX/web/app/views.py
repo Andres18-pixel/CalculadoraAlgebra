@@ -54,7 +54,14 @@ def calcular_api(request):
         # ==================== MODULO 02: ALGEBRA DE MATRICES ====================
         elif modulo == 'matrices':
             op = data.get('op')
-            if op == 'combinacion_lineal':
+            if op == 'multi_expresion':
+                res = MotorAlgebra.evaluar_expresiones_matrices(
+                    data.get('A'),
+                    data.get('B'),
+                    data.get('C'),
+                    data.get('expresiones', 'A + B')
+                )
+            elif op == 'combinacion_lineal':
                 res = MotorAlgebra.combinacion_matrices(
                     data.get('A'),
                     data.get('B'),
